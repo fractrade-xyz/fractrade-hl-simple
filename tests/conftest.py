@@ -2,10 +2,25 @@ import pytest
 import time
 import os
 from decimal import Decimal
+from fractrade_hl_simple import HyperliquidClient
 from fractrade_hl_simple.models import Order
 from dotenv import load_dotenv
 
 load_dotenv()
+
+MARKET_CACHE = ("_cached_key", "_cached_market_specs", "_cached_market_specs_at",
+                "_cached_meta", "_cached_spot_meta")
+
+
+@pytest.fixture(autouse=True, scope="module")
+def market_cache_as_the_file_found_it():
+    """HyperliquidClient keeps its markets for the next client of the process. What a test file
+    puts there is taken out when the file is done: a live client created after a mocked one
+    would otherwise be built from the mock's markets, and not know BTC."""
+    saved = {name: getattr(HyperliquidClient, name) for name in MARKET_CACHE}
+    yield
+    for name, value in saved.items():
+        setattr(HyperliquidClient, name, value)
 
 
 @pytest.fixture(autouse=True)
