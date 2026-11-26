@@ -646,7 +646,7 @@ client.get_price("para:TOTAL2")
 order = client.buy("io:ANTH", size=0.01)
 ```
 
-`extended_universe=True` is the same as `perp_dexs=["xyz"]`; pass one or the other. A dex the network does not have raises `InvalidArgumentException` (testnet has other dexes than mainnet). Each dex costs requests: creating a client reads its metadata, and positions, open orders, `get_price()` without a symbol, `get_markets()` and `cancel_all_orders()` read every dex of the client. A symbol's price and open orders read only its dex. Each HIP-3 dex has its own collateral token, named in the market specs as `collateral`: USDC on most, a USD stablecoin such as USDH, USDE or USDT0 on some (e.g. `flx`, `hyna`, `cash`, November 2026). In a standard account, move it to the dex before trading there; in a unified account the spot balance is the collateral of every dex.
+`extended_universe=True` is the same as `perp_dexs=["xyz"]`; pass one or the other. A dex the network does not have raises `InvalidArgumentException` (testnet has other dexes than mainnet). Each dex costs requests: creating a client reads its metadata, and positions, open orders, `get_price()` without a symbol, `get_markets()` without a dex and `cancel_all_orders()` read every dex of the client. A symbol's price, market info and open orders read only its dex. Each HIP-3 dex has its own collateral token, named in the market specs as `collateral`: USDC on most, a USD stablecoin such as USDH, USDE or USDT0 on some (e.g. `flx`, `hyna`, `cash`, November 2026). In a standard account, move it to the dex before trading there; in a unified account the spot balance is the collateral of every dex.
 
 ## Market Data
 
@@ -735,6 +735,8 @@ client.refresh_market_specs()
 for market in client.get_markets():
     if not market.delisted:
         print(market.symbol, market.mark_price, market.funding, market.open_interest, market.margin_mode)
+
+xyz_markets = client.get_markets(dex="xyz")  # One dex only ("" is Hyperliquid's own perps)
 ```
 
 `get_markets()` returns `Market` objects: symbol, dex, size decimals, max leverage, margin mode (`cross`, or `no_cross`/`strict_isolated` for isolated-only markets), whether the market is delisted or at its open interest cap, and the mark, mid, oracle and previous-day price, hourly funding, premium, open interest and 24h volume as `Decimal` (None where Hyperliquid has no figure, e.g. no mid price without orders).

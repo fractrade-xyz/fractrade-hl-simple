@@ -329,10 +329,12 @@ def get_all_balances(address: Optional[str] = None,
         return hl.get_all_balances(address, simple=simple)
 
 def get_markets(account: Optional[Union[Dict, HyperliquidAccount]] = None,
-                client: Optional[HyperliquidClient] = None) -> list:
-    """Every perp market with its current figures (see HyperliquidClient.get_markets)."""
+                client: Optional[HyperliquidClient] = None,
+                dex: Optional[str] = None) -> list:
+    """Every perp market with its current figures, or those of one dex (see
+    HyperliquidClient.get_markets)."""
     with _using(account, client) as hl:
-        return hl.get_markets()
+        return hl.get_markets(dex)
 
 def get_spot_markets(account: Optional[Union[Dict, HyperliquidAccount]] = None,
                      client: Optional[HyperliquidClient] = None) -> list:

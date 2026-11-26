@@ -884,10 +884,10 @@ class HyperliquidClient:
         return prices
 
     def get_market_info(self, symbol: Optional[str] = None) -> Union[Dict, List[Dict]]:
-        """A market's entry in Hyperliquid's meta, as Hyperliquid sends it; without a symbol, a
-        list of the entries of every market on the client's perp dexes."""
+        """A market's entry in Hyperliquid's meta, as Hyperliquid sends it (only its dex is read);
+        without a symbol, a list of the entries of every market on the client's perp dexes."""
         markets = []
-        for dex in self.perp_dexs:
+        for dex in self._dexes_of(symbol):
             response = self._with_retry(self.info.meta, dex=dex)
             markets.extend(response['universe'])
 
@@ -899,25 +899,33 @@ class HyperliquidClient:
 
         return markets
 
-    def get_markets(self) -> List[Market]:
+    def get_markets(self, dex: Optional[str] = None) -> List[Market]:
         """Every perp market of this client's dexes (perp_dexs, e.g. also xyz:), with
         its current figures: mark, mid and oracle price, funding, open interest, volume, and
         whether it is delisted or at its open interest cap; in Hyperliquid's order, delisted
-        markets included. Two requests per dex."""
+        markets included. Two requests per dex.
+
+        Args:
+            dex: Only this dex's markets, one of the client's: "" for Hyperliquid's own perps,
+                or e.g. "xyz".
+        """
+        if dex is not None and dex not in self.perp_dexs:
+            raise InvalidArgumentException(f"dex: this client does not read {dex!r}; "
+                                           f"it needs perp_dexs including {dex!r}")
         markets: List[Market] = []
-        for dex in self.perp_dexs:
-            _, with_contexts = self._markets_with_contexts(self.info, dex)
-            capped = set(self._with_retry(self.info.post, "/info", {"type": "perpsAtOpenInterestCap", "dex": dex}))
+        for d in (self.perp_dexs if dex is None else [dex]):
+            _, with_contexts = self._markets_with_contexts(self.info, d)
+            capped = set(self._with_retry(self.info.post, "/info", {"type": "perpsAtOpenInterestCap", "dex": d}))
             for market, context in with_contexts:
                 markets.append(Market(
                     symbol=market["name"],
-                    dex=dex or None,
+                    dex=d or None,
                     size_decimals=market["szDecimals"],
                     max_leverage=market["maxLeverage"],
                     margin_mode=_margin_mode(market),
                     delisted=bool(market.get("isDelisted", False)),
                     at_open_interest_cap=(market["name"] in capped
-                                          or (bool(dex) and market["name"].split(":", 1)[-1] in capped)),
+                                          or (bool(d) and market["name"].split(":", 1)[-1] in capped)),
                     mark_price=_decimal(context.get("markPx")),
                     mid_price=_decimal(context.get("midPx")),
                     oracle_price=_decimal(context.get("oraclePx")),

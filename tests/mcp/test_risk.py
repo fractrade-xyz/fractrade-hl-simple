@@ -258,7 +258,7 @@ class FakeClient:
         book = self.answers["get_order_book"]
         return (float(book["bids"][0]["price"]) + float(book["asks"][0]["price"])) / 2
 
-    def get_markets(self):
+    def get_markets(self, dex=None):
         from types import SimpleNamespace
         return [SimpleNamespace(symbol=name) for name in self.market_specs]
 

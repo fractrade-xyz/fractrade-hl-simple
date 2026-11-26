@@ -39,6 +39,7 @@ MARKETS = [
     market("xyz:GOLD", "100", funding="0.0003", margin_mode="no_cross", at_open_interest_cap=True),
     market("OLD", "0", delisted=True),
 ]
+OTHER_DEXES = [market("para:TOTAL2", "50"), market("default:ABC", "800")]
 
 
 def pair(symbol, quote, volume, mid="1.01"):
@@ -52,12 +53,17 @@ SPOT = [pair("PURR", "USDC", "900"), pair("HYPE", "USDC", "5000"), pair("HYPE/US
 
 
 class FakeMarketClient:
-    def __init__(self, book=None):
-        self.book, self.calls = book, []
+    """A market client that knows the markets of its dexes only, as the library's does."""
 
-    def get_markets(self):
-        self.calls.append(("get_markets",))
-        return MARKETS
+    def __init__(self, book=None, perp_dexs=("xyz",)):
+        self.book, self.calls = book, []
+        self.perp_dexs = ["", *perp_dexs]  # "": Hyperliquid's own perps
+        self.markets = [m for m in [*MARKETS, *OTHER_DEXES] if (m.dex or "") in self.perp_dexs]
+        self.market_specs = {m.symbol: {} for m in self.markets}  # the names it knows without a request
+
+    def get_markets(self, dex=None):
+        self.calls.append(("get_markets", dex))
+        return [m for m in self.markets if dex is None or (m.dex or "") == dex]
 
     def get_spot_markets(self):
         self.calls.append(("get_spot_markets",))
@@ -113,6 +119,21 @@ def test_market_tools_read_mainnet_unless_told_otherwise(tool, arguments):
     # A local node answers over plain HTTP, so any local user could: only through the config.
     is_error, body, clients = run_tool(tool, {**arguments, "base_url": "http://localhost:3001"})
     assert is_error and body["error"]["code"] == "INVALID_ARGUMENT" and clients == {}
+
+
+@pytest.mark.parametrize("tool, arguments, dexes", [
+    ("get_market_info", {"symbol": "xyz:NVDA"}, ["xyz"]),
+    ("get_prices", {"symbols": ["xyz:NVDA", "xyz:GOLD"]}, ["xyz"]),
+    ("get_prices", {"symbols": ["xyz:NVDA", "BTC"]}, ["", "xyz"]),
+    ("get_prices", {"dex": "default"}, [""]),
+    ("list_markets", {"dex": "xyz"}, ["xyz"]),
+    ("get_funding_rates", {"symbols": ["ETH"]}, [""]),
+    ("list_markets", {}, [None]),  # every dex, in one call of the library
+])
+def test_only_the_dexes_asked_about_are_read(tool, arguments, dexes):
+    # Reading a dex's markets costs 40 of Hyperliquid's 1,200 request weight a minute.
+    is_error, _, clients = run_tool(tool, arguments)
+    assert not is_error and clients[MAINNET].calls == [("get_markets", dex) for dex in dexes]
 
 
 @pytest.mark.parametrize("base_url,dexes", [(MAINNET, ("xyz",)), (TESTNET, ())])
@@ -287,27 +308,14 @@ class TestFundingRates:
         assert [r["symbol"] for r in body["data"]] == ["ETH"]
 
 
-class DexClient(FakeMarketClient):
-    """A market client whose markets are those of its dexes."""
-
-    def __init__(self, perp_dexs):
-        super().__init__(None)
-        self.perp_dexs = perp_dexs
-
-    def get_markets(self):
-        every = [*MARKETS, market("para:TOTAL2", "50"), market("default:ABC", "800")]
-        return [m for m in every if ":" not in m.symbol or m.symbol.split(":")[0] in self.perp_dexs]
-
-
 class TestEnablePerpDexs:
     def run(self, *calls, make_client=None):
-        """The results of several tool calls on one server, in order. A client knows the markets
-        of its own dexes only, as the library's does."""
+        """The results of several tool calls on one server, in order."""
         made = []
 
         def fake_clients(base_url, account, default_slippage, perp_dexs):
             made.append((base_url, perp_dexs))
-            return DexClient(perp_dexs)
+            return FakeMarketClient(perp_dexs=perp_dexs)
 
         conf = parse_config(CONFIG, "test.toml")
         server = build_server(read_tools(conf, AccountRegistry(conf, {}, make_client or fake_clients)))
@@ -380,7 +388,7 @@ def test_a_symbol_of_a_dex_that_is_not_enabled_says_how_to_enable_it(tool, argum
 
 def test_the_default_filter_is_hyperliquids_own_perps_not_a_hip3_dex_named_default():
     conf = parse_config(f'[accounts.main]\naddress = "0x{"1" * 40}"\nperp_dexs = ["default"]\n', "test.toml")
-    server = build_server(read_tools(conf, AccountRegistry(conf, {}, lambda *args: DexClient(args[3]))))
+    server = build_server(read_tools(conf, AccountRegistry(conf, {}, lambda *args: FakeMarketClient(perp_dexs=args[3]))))
 
     async def call():
         async with Client(server, mode="2026-07-28") as client:

@@ -73,11 +73,12 @@ class FakeClient:
         self.market_specs.update(answers.get("market_specs", {}))  # e.g. a dex's collateral
         self.listed_since = answers.get("listed_since", [])  # markets get_markets() finds too
 
-    def get_markets(self):
-        self.calls.append(("get_markets", (), {}))
+    def get_markets(self, dex=None):
+        self.calls.append(("get_markets", (), {"dex": dex}))
         if isinstance(self.answers.get("get_markets"), Exception):
             raise self.answers["get_markets"]
-        return [SimpleNamespace(symbol=name) for name in [*self.market_specs, *self.listed_since]]  # the symbol check reads only that
+        return [SimpleNamespace(symbol=name) for name in [*self.market_specs, *self.listed_since]  # the symbol check reads only that
+                if dex is None or dex == (name.split(":")[0] if ":" in name else "")]
 
     def __getattr__(self, method):
         def call(*args, **kwargs):
@@ -249,6 +250,7 @@ class TestSymbolFilter:
         is_error, body, clients = run_tool("get_positions", {"symbol": "NEWCOIN"}, answers)
         assert not is_error and body["data"] == []
         assert [call[0] for call in clients[MAINNET].calls] == ["get_positions", "get_markets"]
+        assert clients[MAINNET].calls[1][2] == {"dex": ""}  # the symbol's dex, not every dex
 
     def test_when_the_markets_cannot_be_read_the_error_is_the_network_one_not_unknown_symbol(self):
         answers = {"get_positions": [], "get_markets": NetworkException("connection refused")}

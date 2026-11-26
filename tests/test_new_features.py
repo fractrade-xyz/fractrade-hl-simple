@@ -1065,6 +1065,25 @@ class TestMarkets:
         assert (old.delisted, old.at_open_interest_cap, old.mid_price, old.premium) == (True, True, None, None)
         assert (gold.dex, gold.margin_mode, gold.at_open_interest_cap) == ("xyz", "no_cross", False)
 
+    def test_one_dex_alone_when_it_is_named(self, mock_client):
+        mock_client.perp_dexs = ["", "xyz"]
+        answers = {"metaAndAssetCtxs": [{"universe": [{"name": "xyz:GOLD", "szDecimals": 4, "maxLeverage": 25}]},
+                                        [{"markPx": "2400"}]],
+                   "perpsAtOpenInterestCap": []}
+        asked = []
+
+        def post(path, payload):
+            asked.append((payload["type"], payload["dex"]))
+            return answers[payload["type"]]
+
+        mock_client.info.post.side_effect = post
+        assert [m.symbol for m in mock_client.get_markets(dex="xyz")] == ["xyz:GOLD"]
+        # The other dexes are not read: each request is 20 of Hyperliquid's 1,200 weight a minute.
+        assert asked == [("metaAndAssetCtxs", "xyz"), ("perpsAtOpenInterestCap", "xyz")]
+        with pytest.raises(InvalidArgumentException, match="perp_dexs including 'para'"):
+            mock_client.get_markets(dex="para")
+        assert len(asked) == 2  # refused without a request
+
     def test_a_hip3_market_at_its_cap_with_or_without_the_dex_prefix(self, mock_client):
         # The docs show the cap list only for the first dex; both spellings count.
         mock_client.perp_dexs = ["xyz"]

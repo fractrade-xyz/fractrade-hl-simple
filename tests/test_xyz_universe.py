@@ -181,9 +181,11 @@ class TestXyzPrices:
 
 class TestXyzMarketInfo:
     def test_get_market_info_xyz_symbol(self, mock_client):
+        mock_client.info.meta.reset_mock()
         info = mock_client.get_market_info("xyz:TSLA")
         assert info["name"] == "xyz:TSLA"
         assert info["szDecimals"] == 3
+        mock_client.info.meta.assert_called_once_with(dex="xyz")  # its dex only, not every dex's meta
 
     def test_get_market_info_all_includes_xyz(self, mock_client):
         markets = mock_client.get_market_info()

@@ -150,16 +150,23 @@ def _unknown_symbol(symbol: str, names: Iterable[str], note: str = "") -> Unknow
     return UnknownSymbolException(f"Unknown symbol {symbol!r}{hint}")
 
 
+def _markets_of(client: Any, symbols: Iterable[str]) -> list[Market]:
+    """The current markets of the dexes of `symbols` only: each dex read costs two requests.
+    A symbol of a dex the client does not read is in none of them."""
+    wanted = {_dex(symbol) or "" for symbol in symbols}
+    return [market for dex in client.perp_dexs if dex in wanted for market in client.get_markets(dex=dex)]
+
+
 def _check_unmatched_symbol(client: Any, symbol: Optional[str], every_dex: bool = False) -> None:
     """Called when a perp `symbol` filter matched nothing: refuse a symbol that is no market of
     the dexes read (delisted ones included), so a misspelled filter is UNKNOWN_SYMBOL, never an
     empty list that reads as "nothing there". A symbol that matched records is never refused.
     The client's market list is from its creation and can miss a newer listing: before
-    refusing, the current markets are read with get_markets(), whose failures are the
-    library's own (a network error stays retryable, never a wrong UNKNOWN_SYMBOL). With
-    every_dex (fills and funding payments, which cover every dex), a symbol of a HIP-3 dex
-    that is not read cannot be checked and passes; get_positions and get_open_orders refuse
-    it, as they do not read that dex."""
+    refusing, the current markets of the symbol's dex are read with get_markets(), whose
+    failures are the library's own (a network error stays retryable, never a wrong
+    UNKNOWN_SYMBOL). With every_dex (fills and funding payments, which cover every dex), a
+    symbol of a HIP-3 dex that is not read cannot be checked and passes; get_positions and
+    get_open_orders refuse it, as they do not read that dex."""
     if symbol is None or symbol in client.market_specs:
         return
     dexes_read = [dex for dex in client.perp_dexs if dex]
@@ -170,9 +177,9 @@ def _check_unmatched_symbol(client: Any, symbol: Optional[str], every_dex: bool 
         raise _unknown_symbol(symbol, client.market_specs,
                               f"; the {dex} dex is not enabled (read: {', '.join(['default', *dexes_read])}); "
                               "enable_perp_dexs adds it")
-    current = [market.symbol for market in client.get_markets()]
+    current = [market.symbol for market in _markets_of(client, [symbol])]
     if symbol not in current:
-        raise _unknown_symbol(symbol, current)
+        raise _unknown_symbol(symbol, dict.fromkeys([*client.market_specs, *current]))
 
 
 # ── list_accounts ─────────────────────────────────────────────────────
@@ -738,12 +745,20 @@ def _live(markets: list[Market], dex: Optional[str] = None) -> list[Market]:
     return sorted(chosen, key=lambda m: m.day_volume_usd or Decimal(0), reverse=True)
 
 
-def _by_symbol(markets: list[Market], symbols: Iterable[str]) -> list[Market]:
-    """The markets named, in that order; UnknownSymbolException for the first unknown."""
+def _dex_markets(client: Any, dex: Optional[str]) -> list[Market]:
+    """The current markets of a tool's dex filter, read from that dex only ("default":
+    Hyperliquid's own perps); without one, those of every dex."""
+    markets: list[Market] = client.get_markets(dex="" if dex == "default" else dex)
+    return markets
+
+
+def _by_symbol(markets: list[Market], symbols: Iterable[str], names: Iterable[str] = ()) -> list[Market]:
+    """The markets named, in that order; UnknownSymbolException for the first unknown,
+    suggesting from `names` too (the client's markets on the dexes that were not read)."""
     known = {m.symbol: m for m in markets}
     missing = [symbol for symbol in symbols if symbol not in known]
     if missing:
-        raise _unknown_symbol(missing[0], known)
+        raise _unknown_symbol(missing[0], dict.fromkeys([*names, *known]))
     return [known[symbol] for symbol in symbols]
 
 
@@ -819,13 +834,13 @@ def _get_prices(registry: AccountRegistry) -> ToolSpec:
                       else _most_traded_spot(pairs)[:arguments.get("limit", 50)])
             return _listed([{"symbol": m.symbol, "mid_price": m.mid_price, "mark_price": m.mark_price}
                             for m in picked], total=len(picked) if symbols is not None else len(pairs))
-        markets = client.get_markets()
         if symbols is not None:  # delisted markets left out: their figures are stale
+            markets = _markets_of(client, symbols)
             live = {m.symbol for m in _live(markets, dex)}
-            chosen = [m for m in _by_symbol(markets, symbols) if m.symbol in live]
+            chosen = [m for m in _by_symbol(markets, symbols, client.market_specs) if m.symbol in live]
             total = len(chosen)
         else:
-            chosen = _live(markets, dex)
+            chosen = _live(_dex_markets(client, dex), dex)
             total = len(chosen)
             chosen = chosen[:arguments.get("limit", 50)]
         return _listed([{"symbol": m.symbol, "mid_price": m.mid_price, "mark_price": m.mark_price} for m in chosen],
@@ -849,7 +864,8 @@ def _list_markets(registry: AccountRegistry) -> ToolSpec:
         if _spot(arguments):
             pairs = [m for m in _most_traded_spot(client.get_spot_markets()) if query in m.symbol.lower()]
             return _listed([_spot_row(m) for m in pairs[:limit]], total=len(pairs))
-        chosen = [m for m in _live(client.get_markets(), arguments.get("dex")) if query in m.symbol.lower()]
+        dex = arguments.get("dex")
+        chosen = [m for m in _live(_dex_markets(client, dex), dex) if query in m.symbol.lower()]
         return _listed([_market_row(m) for m in chosen[:limit]], total=len(chosen))
 
     return _market_tool(
@@ -884,7 +900,8 @@ def _market_row(market: Market) -> dict[str, Any]:
 
 def _get_market_info(registry: AccountRegistry) -> ToolSpec:
     def read(client: Any, arguments: dict[str, Any]) -> dict[str, Any]:
-        market, = _by_symbol(client.get_markets(), [arguments["symbol"]])
+        symbol = arguments["symbol"]
+        market, = _by_symbol(_markets_of(client, [symbol]), [symbol], client.market_specs)
         change = None
         if market.mark_price is not None and market.previous_day_price:
             change = round(float((market.mark_price / market.previous_day_price - 1) * 100), 2)
@@ -975,11 +992,12 @@ def _get_candles(registry: AccountRegistry) -> ToolSpec:
 
 def _get_funding_rates(registry: AccountRegistry) -> ToolSpec:
     def read(client: Any, arguments: dict[str, Any]) -> dict[str, Any]:
-        markets = client.get_markets()
+        symbols = arguments.get("symbols")
+        markets = client.get_markets() if symbols is None else _markets_of(client, symbols)
         live = _live(markets)
-        if "symbols" in arguments:  # delisted markets left out: their figures are stale
+        if symbols is not None:  # delisted markets left out: their figures are stale
             names = {m.symbol for m in live}
-            chosen = [m for m in _by_symbol(markets, arguments["symbols"]) if m.symbol in names]
+            chosen = [m for m in _by_symbol(markets, symbols, client.market_specs) if m.symbol in names]
         else:
             chosen = live
         threshold = arguments.get("threshold")
