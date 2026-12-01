@@ -58,9 +58,9 @@ REDUCE_ONLY = {"type": "boolean", "default": False,
 WARN = (" A limit in warn mode that breaks, or cannot be checked, does not itself block the call; if the call "
         "succeeds, it is in warnings: [{rule, detail}] besides data.")
 HALTED_HINT = ("while halted only risk-reducing calls run: close, close_all_positions, stop_loss, take_profit, "
-               "update_stop_loss, update_take_profit, sync_protection, orders with reduce_only, cancels; the halt "
-               "applies to every server of this config that can trade and lasts until none of them runs (quit "
-               "every chat or the app); a read-only server does not keep it")
+               "update_stop_loss, update_take_profit, sync_protection, add_isolated_margin, orders with "
+               "reduce_only, cancels; the halt applies to every server of this config that can trade and lasts "
+               "until none of them runs (quit every chat or the app); a read-only server does not keep it")
 
 
 def trade_tools(registry: AccountRegistry) -> list[ToolSpec]:
@@ -85,6 +85,7 @@ def trade_tools(registry: AccountRegistry) -> list[ToolSpec]:
         _sync_protection(registry),
         _cancel_all_orders(registry),
         _set_leverage(registry),
+        _add_isolated_margin(registry),
         _kill_switch(registry),
     ]
 
@@ -1105,6 +1106,28 @@ def _set_leverage(registry: AccountRegistry) -> ToolSpec:
         ["symbol", "leverage"], act, reduces_risk=lambda arguments: False, idempotent=True, destructive=False)
 
 
+def _add_isolated_margin(registry: AccountRegistry) -> ToolSpec:
+    def act(client: Any, target: Target, arguments: dict[str, Any]) -> tuple[Any, str]:
+        symbol = arguments["symbol"]
+        amount = round(float(arguments["amount"]), 6)  # Hyperliquid takes whole millionths
+        guards.check_symbol(symbol).enforce()
+        client.add_isolated_margin(symbol, amount)
+        return {"symbol": symbol, "added": Decimal(str(amount))}, f"isolated margin +{amount}"
+
+    return _trade_tool(
+        registry, "add_isolated_margin",
+        "Add margin, in the market's collateral (USDC, or its HIP-3 dex's token), to an open isolated perp "
+        "position: its liquidation price moves away from the mark; the leverage setting stays (set_leverage can "
+        "lower it once the margin is there). Only adds, never removes. Returns the symbol and the amount added. "
+        "Hyperliquid refuses it for a cross position or without one (ACTION_REJECTED). Risk-reducing: not limited "
+        "by the symbols allowlist, and allowed while the account is halted. On OUTCOME_UNKNOWN never call again: "
+        "the margin may have been added.",
+        {"symbol": SYMBOL,
+         "amount": {"type": "number", "exclusiveMinimum": 0,
+                    "description": "The amount to add, in the market's collateral; rounded to 6 decimals."}},
+        ["symbol", "amount"], act, reduces_risk=lambda arguments: True, idempotent=False, destructive=False)
+
+
 # ── kill_switch ───────────────────────────────────────────────────────
 
 
@@ -1150,7 +1173,8 @@ def _kill_switch(registry: AccountRegistry) -> ToolSpec:
             "Emergency stop: halts trading at once for the account (or every account with all_accounts), before "
             "anything else; a call already running finishes. From then on only risk-reducing calls run: close, "
             "close_all_positions, stop_loss, take_profit, update_stop_loss, update_take_profit, sync_protection, "
-            "orders with reduce_only, cancels. Then it cancels every open perp order without reduce_only, "
+            "add_isolated_margin, orders with reduce_only, cancels. Then it cancels every open perp order without "
+            "reduce_only, "
             "including orders opposing a position: these can reverse it. Reduce-only orders stay (the stop loss "
             "and take profit attached to a canceled entry go with it); it closes "
             "nothing. To flatten, call cancel_all_orders and close_all_positions next; they act on the account's "

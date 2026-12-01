@@ -548,7 +548,7 @@ without `reduce_only`.
 **Risk-reducing calls** are never blocked by `symbols`, `max_order_usd` or the guardrails,
 and run while the account is halted: `close`, `close_all_positions`, `stop_loss`,
 `take_profit`, `update_stop_loss`, `update_take_profit`, `sync_protection`, the cancels,
-and `buy`, `sell`, `modify_order`, `place_orders` or `place_ladder` whose orders are all
+`add_isolated_margin`, and `buy`, `sell`, `modify_order`, `place_orders` or `place_ladder` whose orders are all
 `reduce_only` (Hyperliquid refuses a reduce-only order that would increase a position).
 
 **Batches** (`place_orders`, `place_ladder`): each order is checked as a limit `buy` or
@@ -691,6 +691,7 @@ Pass the trade's `account` to every read you check with: without it, read tools 
 | [`stop_loss`, `take_profit`, `update_stop_loss`, `update_take_profit`](#stop-losses-and-take-profits) | protect a position, and move the protection |
 | [`sync_protection`](#sync_protection) | resize stop losses and take profits to the position |
 | [`set_leverage`](#set_leverage) | the leverage of a market |
+| `add_isolated_margin` | add margin, in the market's collateral, to an open isolated position: its liquidation moves away (only adds) |
 | [`kill_switch`](#kill-switch) | halt trading |
 
 When a limit in `warn` mode was broken or could not be checked, the answer also has

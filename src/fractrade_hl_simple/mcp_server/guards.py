@@ -637,7 +637,7 @@ def check_close(account: AccountConfig, symbol: str, slippage_value: Optional[fl
 
 def check_symbol(symbol: str) -> GuardReport:
     """The risk-reducing actions on a symbol that place no market order: `stop_loss`,
-    `take_profit`, `update_stop_loss`, `update_take_profit` and the cancels."""
+    `take_profit`, `update_stop_loss`, `update_take_profit`, the cancels and `add_isolated_margin`."""
     return _report([perp_only(symbol)])
 
 

@@ -726,7 +726,7 @@ class TestAccountState:
         idempotent = {"cancel_order", "cancel_order_by_cloid", "cancel_orders", "cancel_all_orders", "set_leverage",
                       "kill_switch"}
         # set_leverage changes nothing that cannot be changed back; the kill switch cancels entry orders.
-        not_destructive = {"set_leverage"}
+        not_destructive = {"set_leverage", "add_isolated_margin"}
         assert hints == {name: (False, name not in not_destructive, name in idempotent) for name in trade}
 
 
@@ -1007,6 +1007,32 @@ class TestCancelAllAndLeverage:
         assert session.code("set_leverage", {"symbol": "BTC", "leverage": 6}) == "GUARD_BLOCKED"
         assert session.code("set_leverage", {"symbol": "ETH", "leverage": 2}) == "GUARD_BLOCKED"
         session.trader.exchange.update_leverage.assert_not_called()
+
+    def test_isolated_margin_is_added_and_echoed(self, session):
+        session.trader.exchange.update_isolated_margin.return_value = {"status": "ok", "response": {"type": "default"}}
+        is_error, body = session.one("add_isolated_margin", {"symbol": "BTC", "amount": 12.5})
+        assert not is_error and body["data"] == {"symbol": "BTC", "added": "12.5"}
+        assert session.trader.exchange.update_isolated_margin.call_args.args == (12.5, "BTC")
+
+    def test_isolated_margin_is_rounded_to_what_hyperliquid_takes(self, session):
+        # The SDK raised a bare ValueError for more than 6 decimals, and signed 1e-10 as 0.
+        margin = session.trader.exchange.update_isolated_margin
+        margin.return_value = {"status": "ok", "response": {"type": "default"}}
+        assert session.one("add_isolated_margin", {"symbol": "BTC", "amount": 1.2345678})[1]["data"]["added"] == "1.234568"
+        assert margin.call_args.args == (1.234568, "BTC")
+        assert session.code("add_isolated_margin", {"symbol": "BTC", "amount": 1e-10}) == "INVALID_ARGUMENT"
+        assert margin.call_count == 1
+
+    def test_isolated_margin_is_never_removed_and_not_limited_by_the_allowlist(self):
+        session = Session(config(extra='symbols = ["BTC"]'))
+        margin = session.trader.exchange.update_isolated_margin
+        assert session.code("add_isolated_margin", {"symbol": "BTC", "amount": -5}) == "INVALID_ARGUMENT"
+        assert session.code("add_isolated_margin", {"symbol": "BTC", "amount": 0}) == "INVALID_ARGUMENT"
+        margin.assert_not_called()
+        # Risk-reducing, like a close: a position outside the allowlist can still be kept from liquidation.
+        margin.return_value = {"status": "ok", "response": {"type": "default"}}
+        assert session.one("add_isolated_margin", {"symbol": "ETH", "amount": 5})[0] is False
+        assert margin.call_args.args == (5.0, "ETH")
 
     def test_leverage_defaults_to_cross_margin(self, session):
         session.trader.exchange.update_leverage.return_value = {"status": "ok", "response": {"type": "default"}}

@@ -26,7 +26,7 @@ KEY = "0x" + "ab" * 32
 MAIN = "0x" + "1" * 40
 CLOID = "0x" + "c" * 32
 # The trading actions an API wallet signs for its account; nothing else may ever be sent.
-TRADING_ACTIONS = {"order", "cancel", "cancelByCloid", "batchModify", "updateLeverage"}
+TRADING_ACTIONS = {"order", "cancel", "cancelByCloid", "batchModify", "updateLeverage", "updateIsolatedMargin"}
 STOP = {"coin": "BTC", "side": "A", "limitPx": "80000.0", "sz": "0.002", "oid": 6, "timestamp": 1_700_000_000_000,
         "origSz": "0.002", "triggerPx": "80000.0", "isTrigger": True, "orderType": "Stop Market",
         "reduceOnly": True, "tif": None, "cloid": None}
@@ -125,6 +125,7 @@ CALLS = [
     # The fake's stop already is this level: kept, nothing to sign.
     ("sync_protection", {"symbol": "BTC", "stop_losses": [{"price": 80000, "fraction": 1}]}),
     ("set_leverage", {"symbol": "BTC", "leverage": 3}),
+    ("add_isolated_margin", {"symbol": "BTC", "amount": 5}),
     ("close", {"symbol": "BTC"}),
     ("close_all_positions", {}),
     ("cancel_all_orders", {}),

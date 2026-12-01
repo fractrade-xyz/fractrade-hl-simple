@@ -4,6 +4,10 @@ All notable changes to fractrade-hl-simple will be documented in this file.
 
 ## [Unreleased]
 
+### Features
+
+- **MCP: `add_isolated_margin`** adds margin, in the market's collateral, to an open isolated perp position, so its liquidation price moves away from the mark (the library's `add_isolated_margin`). The amount is rounded to 6 decimals, as Hyperliquid takes it. It only adds; as a risk-reducing call it is not limited by the symbols allowlist and runs while the account is halted. On `OUTCOME_UNKNOWN` it must not be called again. Hyperliquid lets an API wallet sign it (`updateIsolatedMargin` is a trading action).
+
 ### Bug Fixes
 
 - **Market data whose markets and figures did not match failed at once with a `ValueError`**: Hyperliquid's `metaAndAssetCtxs` for the xyz dex once listed one market more than it sent figures for, and seconds later matched again. Creating a client, `refresh_market_specs()`, `get_markets()` and the mark-price check of `trigger_order()` then raised a plain `ValueError`, which the MCP server reported as `INTERNAL`, not retryable. Such an answer is now retried like a server error, and after the retries raises `ServerErrorException` (`SERVER_ERROR`, retryable), e.g. "metaAndAssetCtxs for dex xyz: 53 markets but 52 contexts".

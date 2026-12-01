@@ -393,7 +393,7 @@ TRADE_TOOL_NAMES = ["buy", "sell", "place_orders", "place_ladder", "open_positio
                     "modify_order", "cancel_order",
                     "cancel_order_by_cloid", "cancel_orders", "close", "close_all_positions",
                     "stop_loss", "take_profit", "update_stop_loss", "update_take_profit", "sync_protection", "cancel_all_orders",
-                    "set_leverage", "kill_switch"]
+                    "set_leverage", "add_isolated_margin", "kill_switch"]
 
 
 @pytest.mark.parametrize("args, env", [(["--enable-trading"], {}), ([], {"FRACTRADE_MCP_TRADING": "yes"})])
